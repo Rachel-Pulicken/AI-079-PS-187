@@ -32,3 +32,10 @@ class Player:
     @property
     def is_rated(self):
         return self.current_rating is not None
+    
+  
+    @property
+    def pairing_rating(self):
+        return self.current_rating if self.current_rating is not None else 1000
+
+
