@@ -1,0 +1,34 @@
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Optional
+
+
+@dataclass
+class Player:
+    player_id: str
+    name: str
+    title: str
+    birth_date: date
+    federation: str
+    current_rating: Optional[int] = None
+    peak_rating: Optional[int] = None
+    rated_games_count: int = 0
+    ever_reached_2400: bool = False
+
+    def __post_init__(self):
+        if not self.player_id:
+            raise ValueError("Player ID cannot be empty")
+
+        if not self.name.strip():
+            raise ValueError("Player name cannot be empty")
+
+        if self.current_rating is not None and self.current_rating < 0:
+            raise ValueError("Rating cannot be negative")
+
+        if self.rated_games_count < 0:
+            raise ValueError("Rated games count cannot be negative")
+
+    @property
+    def is_rated(self):
+        return self.current_rating is not None
