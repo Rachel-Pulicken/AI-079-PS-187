@@ -276,67 +276,80 @@ class TestByeAndFloaterRules(unittest.TestCase):
             select_bye(entries)
 
     def test_multiple_odd_score_groups_cascade_floaters(self):
-        entries = make_entries(8, [2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 0.0, 0.0])
-        for entry in entries:
-            entry.float_history = ["1:NONE"]
-        entries[0].opponents = ["P2"]
-        entries[2].opponents = ["P0"]
-        previous_entries = deepcopy(entries)
-
-        pairings = generate_round_pairings(entries, 2)
-
-        self.assertEqual(len(pairings), 4)
-        self.assertEqual(
-            [(entry.entry_id, entry.points) for entry in entries[:3]],
-            [("E0", 2.0), ("E1", 2.0), ("E2", 2.0)],
+        entries = make_entries(
+            10,
+            [2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
         )
-        self.assertEqual(
-            [(entry.entry_id, entry.points) for entry in entries[3:6]],
-            [("E3", 1.0), ("E4", 1.0), ("E5", 1.0)],
-        )
-        self.assertEqual(
-            [(entry.entry_id, entry.points) for entry in entries[6:]],
-            [("E6", 0.0), ("E7", 0.0)],
-        )
+        expected_score_groups = [
+            ["E0", "E1", "E2"],
+            ["E3", "E4", "E5"],
+            ["E6", "E7", "E8", "E9"],
+        ]
         self.assertEqual(
             [[entry.entry_id for entry in group] for group in form_score_groups(entries)],
-            [
-                ["E0", "E1", "E2"],
-                ["E3", "E4", "E5"],
-                ["E6", "E7"],
-            ],
+            expected_score_groups,
         )
 
-        floaters = [
-            entry for entry in entries
-            if entry.float_history[-1] == "2:DOWN"
+        first_round_pairings = generate_round_pairings(entries, 1)
+        previous_entries = deepcopy(entries)
+        first_round_floaters = [
+            entry for entry in entries if entry.float_history[-1] == "1:DOWN"
         ]
-        self.assertEqual([entry.entry_id for entry in floaters], ["E2"])
+        self.assertEqual([entry.entry_id for entry in first_round_floaters], ["E2"])
+        self.assertEqual(first_round_floaters[0].points, 2.0)
+        self.assertEqual(first_round_floaters[0].opponents[-1], "P3")
+        self.assertEqual(
+            {
+                frozenset((pairing.white_entry_id, pairing.black_entry_id))
+                for pairing in first_round_pairings
+            },
+            {
+                frozenset(("E0", "E1")),
+                frozenset(("E2", "E3")),
+                frozenset(("E4", "E5")),
+                frozenset(("E6", "E8")),
+                frozenset(("E7", "E9")),
+            },
+        )
+
+        # Round two is checked against the fresh snapshot containing round-one
+        # opponents and floater history.
+        pairings = generate_round_pairings(entries, 2)
+
+        self.assertEqual(len(pairings), 5)
+        self.assertEqual(
+            [[entry.entry_id for entry in group] for group in form_score_groups(entries)],
+            expected_score_groups,
+        )
+        floaters = [
+            entry for entry in entries if entry.float_history[-1] == "2:DOWN"
+        ]
+        self.assertEqual([entry.entry_id for entry in floaters], ["E1"])
         self.assertEqual(floaters[0].points, 2.0)
-        self.assertEqual(floaters[0].opponents[-1], "P3")
+        self.assertEqual(floaters[0].opponents[-1], "P4")
         self.assertEqual(
             [entry.float_history[-1] for entry in entries],
             [
-                "2:NONE", "2:NONE", "2:DOWN", "2:NONE",
-                "2:NONE", "2:NONE", "2:NONE", "2:NONE",
+                "2:NONE", "2:DOWN", "2:NONE", "2:NONE", "2:NONE",
+                "2:NONE", "2:NONE", "2:NONE", "2:NONE", "2:NONE",
             ],
         )
         self.assertTrue(
             all(
                 not (
-                    len(entry.float_history) >= 2
+                    previous_entries[index].float_history[-1].endswith("DOWN")
                     and entry.float_history[-1].endswith("DOWN")
-                    and entry.float_history[-2].endswith("DOWN")
                 )
-                for entry in entries
+                for index, entry in enumerate(entries)
             )
         )
 
         expected_pairings = [
-            ("E0", "E1"),
-            ("E2", "E3"),
-            ("E4", "E5"),
-            ("E6", "E7"),
+            ("E2", "E0"),
+            ("E4", "E1"),
+            ("E5", "E3"),
+            ("E9", "E6"),
+            ("E8", "E7"),
         ]
         self.assertEqual(
             [
@@ -346,12 +359,12 @@ class TestByeAndFloaterRules(unittest.TestCase):
             [frozenset(pair) for pair in expected_pairings],
         )
 
-        # The downfloater joins the middle group. Its minimal exchange gives
-        # merged S1={E2,E4}, S2={E3,E5}; the other groups are E0/E1 and E6/E7.
+        # The downfloater joins the middle group. Its merged S1={E1,E3} and
+        # S2={E4,E5}; the other groups are E0/E2 and E6/E7 against E8/E9.
         cross_half_groups = [
-            ({"E0"}, {"E1"}),
-            ({"E2", "E4"}, {"E3", "E5"}),
-            ({"E6"}, {"E7"}),
+            ({"E0"}, {"E2"}),
+            ({"E1", "E3"}, {"E4", "E5"}),
+            ({"E6", "E7"}, {"E8", "E9"}),
         ]
         for pairing in pairings:
             white = pairing.white_entry_id
