@@ -29,17 +29,20 @@ marks a bye as received, and adds the configured bye value to the bye
 recipient's points.
 
 **The results/standings module must not award the same bye points again.**
-It should consume the points already applied by this engine. It must also not
-duplicate the opponent, colour, or float-history updates. Game results and
-forfeits remain the results module's responsibility.
+The pairing engine awards bye points directly to `TournamentEntry.points`.
+Pramith's results module should use the points already updated by the pairing
+engine, and must not add another bye award. It must also not duplicate the
+opponent, colour, or float-history updates. Game results and forfeits remain
+the results module's responsibility.
 
 ## Workflow
 
 1. Exclude withdrawn entries and form descending score groups, preserving
    each group's `initial_rank` order.
-2. If the active field is odd, select the lowest-ranked player in the lowest
-   score group who has not received a bye. If no one in that lowest group is
-   eligible, stop with `PairingError`.
+2. If the active field is odd, search score groups from lowest to highest.
+   Select the lowest-ranked player who has not received a bye from the first
+   group with an eligible player. If every active player has already received
+   a bye, stop with `PairingError`.
 3. Split each even group into S1 (upper half) and S2 (lower half). Try natural
    pairings S1[i] vs S2[i].
 4. Search cross-half pairings in lexicographic order of the complete exchange
@@ -72,8 +75,9 @@ alternative works.
   players' complete opponent histories.
 - `assign_colours(first, second)` returns `(white_entry_id, black_entry_id)`
   or raises `PairingError`.
-- `select_bye(entries)` returns a bye-eligible entry from the lowest score
-  group or raises `PairingError`.
+- `select_bye(entries)` returns the lowest-ranked bye-eligible entry in the
+  lowest score group that contains an eligible player, or raises
+  `PairingError` if all active players have already received a bye.
 - `SwissPairingEngine(bye_points=1.0)` offers `generate_round_pairings` and
   `handle_floaters`.
 - `generate_round_pairings(entries, round_number, bye_points=1.0)` is the
@@ -142,7 +146,7 @@ python -m unittest discover -s tests -v
   retain which round awarded a bye. The generator updates it and rejects a
   second bye.
 - The engine awards bye points immediately because the existing `Pairing`
-  model has no field for the award. Pramith's result/standings code should use
+  model has no field for the award. Pramith's result/standings code must use
   the points already applied, rather than adding the bye score again.
 - `validate_final_pairings` is intended for uncommitted pairings. The
   generator validates internally before committing opponent and colour

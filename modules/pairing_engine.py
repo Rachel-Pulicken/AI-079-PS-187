@@ -205,22 +205,24 @@ def assign_colours(
 
 
 def select_bye(entries: Iterable[TournamentEntry]) -> TournamentEntry:
-    """Choose the lowest-ranked eligible entry in the lowest score group."""
+    """Choose the lowest-ranked eligible entry in the lowest eligible group."""
     groups = form_score_groups(entries)
     if not groups:
         raise PairingError("Cannot select a bye: there are no active players")
 
-    lowest_group = groups[-1]
-    eligible = [entry for entry in lowest_group if not entry.has_received_bye]
-    if not eligible:
-        raise PairingError(
-            "Cannot assign a bye: every player in the lowest score group "
-            "has already received one"
-        )
-    return max(
-        enumerate(eligible),
-        key=lambda item: _rank_key(item[1], item[0]),
-    )[1]
+    for group in reversed(groups):
+        eligible = [
+            entry for entry in group if not entry.has_received_bye
+        ]
+        if eligible:
+            return max(
+                enumerate(eligible),
+                key=lambda item: _rank_key(item[1], item[0]),
+            )[1]
+
+    raise PairingError(
+        "Cannot assign a bye: every active player has already received one"
+    )
 
 
 def _float_was_down_last_round(
@@ -612,7 +614,9 @@ class SwissPairingEngine:
         Opponent/colour/float history and bye state are committed only after
         every pairing has passed validation. A bye is awarded immediately to
         ``TournamentEntry.points`` using this engine's configured bye value.
-        The results module must not award those same bye points again.
+        The bye recipient is marked as having received a bye to prevent a
+        second award. Pramith's results module must use the points already
+        updated here and must not award those bye points again.
         """
         if round_number < 1:
             raise ValueError("Round number must be at least one")

@@ -117,6 +117,46 @@ class TestColours(unittest.TestCase):
             2,
         )
 
+    def test_colour_balance_plus_two_cannot_become_plus_three(self):
+        first, second = make_entries(2)
+        first.colour_history = ["WHITE", "WHITE", "BLACK", "WHITE"]
+        self.assertEqual(
+            first.colour_history.count("WHITE")
+            - first.colour_history.count("BLACK"),
+            2,
+        )
+
+        white_entry_id, black_entry_id = assign_colours(first, second)
+
+        self.assertEqual(black_entry_id, first.entry_id)
+        self.assertNotEqual(white_entry_id, first.entry_id)
+        resulting_balance = (
+            first.colour_history.count("WHITE")
+            - first.colour_history.count("BLACK")
+            - 1
+        )
+        self.assertEqual(resulting_balance, 1)
+
+    def test_colour_balance_minus_two_cannot_become_minus_three(self):
+        first, second = make_entries(2)
+        first.colour_history = ["BLACK", "BLACK", "WHITE", "BLACK"]
+        self.assertEqual(
+            first.colour_history.count("WHITE")
+            - first.colour_history.count("BLACK"),
+            -2,
+        )
+
+        white_entry_id, black_entry_id = assign_colours(first, second)
+
+        self.assertEqual(white_entry_id, first.entry_id)
+        self.assertNotEqual(black_entry_id, first.entry_id)
+        resulting_balance = (
+            first.colour_history.count("WHITE")
+            - first.colour_history.count("BLACK")
+            + 1
+        )
+        self.assertEqual(resulting_balance, -1)
+
     def test_three_consecutive_colours_are_rejected(self):
         first, second = make_entries(2)
         first.colour_history = ["WHITE", "WHITE"]
@@ -160,17 +200,29 @@ class TestByeAndFloaterRules(unittest.TestCase):
         entry = next(entry for entry in entries if entry.entry_id == bye.white_entry_id)
         self.assertEqual(entry.points, 1.0)
         self.assertTrue(entry.has_received_bye)
-        for participant in entries:
-            participant.has_received_bye = True
-        with self.assertRaises(PairingError):
-            select_bye(entries)
+        next_bye = select_bye(entries)
+        self.assertNotEqual(next_bye.entry_id, entry.entry_id)
 
-    def test_every_player_in_lowest_group_already_received_bye_is_error(self):
+    def test_bye_falls_back_to_an_eligible_higher_score_group(self):
         entries = make_entries(3, [1.0, 0.0, 0.0])
         entries[1].has_received_bye = True
         entries[2].has_received_bye = True
 
-        with self.assertRaisesRegex(PairingError, "lowest score group"):
+        self.assertEqual(select_bye(entries).entry_id, "E0")
+
+    def test_bye_fallback_chooses_lowest_ranked_entry_in_next_group(self):
+        entries = make_entries(5, [1.0, 0.5, 0.5, 0.0, 0.0])
+        entries[3].has_received_bye = True
+        entries[4].has_received_bye = True
+
+        self.assertEqual(select_bye(entries).entry_id, "E2")
+
+    def test_bye_selection_errors_only_when_every_group_is_exhausted(self):
+        entries = make_entries(5, [1.0, 0.5, 0.5, 0.0, 0.0])
+        for entry in entries:
+            entry.has_received_bye = True
+
+        with self.assertRaisesRegex(PairingError, "every active player"):
             select_bye(entries)
 
     def test_multiple_odd_score_groups_cascade_floaters(self):
@@ -282,18 +334,35 @@ class TestRematchesAndValidation(unittest.TestCase):
 
     def test_withdrawal_after_round_three_creates_even_round_four(self):
         entries = make_entries(5)
-        entries[4].withdrawn = True
+        for round_number in (1, 2, 3):
+            generate_round_pairings(entries, round_number)
+
+        withdrawn_entry = entries[0]
+        withdrawn_entry.withdrawn = True
+        withdrawn_entry.withdrawal_round = 4
 
         pairings = generate_round_pairings(entries, 4)
 
-        self.assertEqual(len(pairings), 2)
-        self.assertFalse(any(pairing.is_bye for pairing in pairings))
-        self.assertNotIn("E4", {
+        active_entries = [entry for entry in entries if not entry.withdrawn]
+        paired_entry_ids = [
             entry_id
             for pairing in pairings
             for entry_id in (pairing.white_entry_id, pairing.black_entry_id)
             if entry_id is not None
-        })
+        ]
+        self.assertNotIn(withdrawn_entry.entry_id, paired_entry_ids)
+        self.assertCountEqual(
+            paired_entry_ids,
+            [entry.entry_id for entry in active_entries],
+        )
+        self.assertEqual(
+            sum(pairing.is_bye for pairing in pairings),
+            len(active_entries) % 2,
+        )
+        self.assertEqual(
+            [pairing.board_number for pairing in pairings],
+            list(range(1, len(pairings) + 1)),
+        )
 
 
 class TestPairingRatingAndIntegrationEdges(unittest.TestCase):
@@ -427,15 +496,15 @@ class TestPairingRatingAndIntegrationEdges(unittest.TestCase):
 
     def test_unavailable_bye_does_not_mutate_points_or_histories(self):
         entries = make_entries(3, [1.0, 0.0, 0.0])
-        entries[1].has_received_bye = True
-        entries[2].has_received_bye = True
+        for entry in entries:
+            entry.has_received_bye = True
         before = [
             (entry.points, list(entry.opponents), list(entry.colour_history),
              list(entry.float_history))
             for entry in entries
         ]
 
-        with self.assertRaisesRegex(PairingError, "lowest score group"):
+        with self.assertRaisesRegex(PairingError, "every active player"):
             generate_round_pairings(entries, 2)
 
         self.assertEqual(
