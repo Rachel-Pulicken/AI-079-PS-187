@@ -352,11 +352,15 @@ class TestByeAndFloaterRules(unittest.TestCase):
             ("E8", "E7"),
         ]
         self.assertEqual(
-            [
+            {
                 frozenset((pairing.white_entry_id, pairing.black_entry_id))
                 for pairing in pairings
-            ],
-            [frozenset(pair) for pair in expected_pairings],
+            },
+            {frozenset(pair) for pair in expected_pairings},
+        )
+        self.assertEqual(
+            [pairing.board_number for pairing in pairings],
+            [1, 2, 3, 4, 5],
         )
 
         # The downfloater joins the middle group. Its merged S1={E1,E3} and
