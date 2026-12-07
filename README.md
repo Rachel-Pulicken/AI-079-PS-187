@@ -79,11 +79,11 @@ Test files:
 - test_initial_ranking.py
 - test_integration.py
 
-The complete test suite currently contains 19 tests.
+Run the complete test suite with:
 
-Command:
-
-py -m unittest discover -s tests -v
+```sh
+python3 -m unittest discover -s tests -v
+```
 
 ## 7. Handoff to Other Team Members
 
@@ -111,4 +111,22 @@ These provide the foundation for result management, standings and Elo calculatio
 
 Rachel's Phase 1 implementation, automated tests and initial integration have been completed.
 
-Further integration with the pairing, results, standings and rating modules will take place as the team develops the remaining phases.
+Phase 3 adds result management, tie-break standings, Elo rating calculations,
+and report formatting on top of the existing pairing engine and models.
+
+## Phase 3 – Results, Standings and Ratings
+
+- `modules/result_manager.py` records game outcomes, forfeits, byes, and
+  withdrawals. Bye points are awarded by the pairing engine and are not added
+  again when the bye is recorded.
+- `modules/standings.py` calculates Buchholz Cut-1, Buchholz,
+  Sonneborn-Berger, and wins, then applies the documented standings order.
+- `modules/elo_rating.py` calculates event rating changes and provisional
+  ratings. Forfeits marked by the result manager do not count for Elo.
+- `modules/reports.py` formats pairings, standings, and rating reports.
+
+Run the full test suite with:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
