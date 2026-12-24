@@ -1,131 +1,57 @@
+# Swiss-System Chess Tournament Manager
 
-# Rachel – Phase 1 Implementation
+## Project structure
 
-## 1. Responsibilities
+- `models/` – shared data models: `Player`, `Tournament`, `TournamentEntry`,
+  `Pairing`, `Game`, `Round`.
+- `modules/` – tournament logic (see below).
+- `docs/pairing_engine.md` – detailed notes on the Swiss pairing engine.
+- `main.py` – end-to-end example of the full tournament workflow.
+- `tests/` – unit and integration tests.
 
-Rachel was responsible for the project foundation and initial tournament setup.
+## Tournament workflow
 
-Completed modules:
-- Shared data models
-- Player registration
-- Tournament configuration
-- Initial player ranking
-- Integration testing
-
-## 2. Shared Data Models
-
-Located in the `models/` directory.
-
-- Player: Stores player information, ratings and chess title.
-- Tournament: Stores tournament configuration and status.
-- TournamentEntry: Stores a player's participation in a tournament.
-- Pairing: Represents a pairing between players.
-- Game: Stores game results and rating eligibility.
-- Round: Stores round pairings and games.
-
-## 3. Player Management
-
-File: `modules/player_manager.py`
-
-Class: `PlayerManager`
-
-Methods:
-- register_player(player)
-- get_player(player_id)
-- get_all_players()
-- player_exists(player_id)
-
-Duplicate player IDs are rejected.
-
-## 4. Tournament Management
-
-File: `modules/tournament_manager.py`
-
-Class: `TournamentManager`
-
-Methods:
-- create_tournament(tournament_id, name, total_rounds, bye_points)
-- get_tournament(tournament_id)
-- add_player_to_tournament(tournament_id, player_id)
-- get_tournament_players(tournament_id)
-- start_tournament(tournament_id)
-- complete_tournament(tournament_id)
-
-Players must already be registered before being added to a tournament.
-
-## 5. Initial Player Ranking
-
-File: `modules/initial_ranking.py`
-
-Class: `InitialRanking`
-
-Method:
-- rank_entries(entries)
-
-Ranking rules:
-1. Rated players appear before unrated players.
-2. Higher ratings receive higher positions.
-3. Chess title breaks equal-rating ties.
-4. Alphabetical order breaks remaining ties.
-5. Unrated players are placed last.
-
-Unrated players retain their unrated status but use a pairing rating of 1000.
-
-## 6. Integration and Testing
-
-Test files:
-- test_player_manager.py
-- test_tournament_manager.py
-- test_initial_ranking.py
-- test_integration.py
-
-Run the complete test suite with:
+`main.py` shows how the modules work together. Run it with:
 
 ```sh
-python3 -m unittest discover -s tests -v
+python3 main.py
 ```
 
-## 7. Handoff to Other Team Members
+1. **Setup (Phase 1, Rachel)** – register players with `PlayerManager`, create
+   the tournament and add players with `TournamentManager`, then order the
+   entries with `InitialRanking.rank_entries()`. Players must be registered
+   before joining a tournament, and duplicate player IDs are rejected.
+   Ranking order: rated players before unrated, higher rating, chess title,
+   then name. Unrated players use a pairing rating of 1000.
+2. **Pairing (Phase 2, Gunavathy)** – each round,
+   `SwissPairingEngine.generate_round_pairings()` returns the round's
+   `Pairing` objects and records opponents, colours, floats and byes on the
+   entries. **It awards the bye points itself.**
+3. **Results (Phase 3, Pramith)** – create a `Game` for every non-bye pairing
+   and record it with `ResultManager.record_result()` (or `record_forfeit()`,
+   `withdraw()`). Record byes with result `"BYE"`: this only checks the bye,
+   because the pairing engine has already added its points. Forfeits are
+   marked as not counting for Elo.
+4. **Standings** – `calculate_standings()` ranks entries by points,
+   Buchholz Cut-1, Buchholz, Sonneborn-Berger and wins.
+5. **Ratings** – once all rounds are done, build each player's games with
+   `rated_games_for_entry()` **before** applying any change, so every game
+   uses the opponent's pre-event rating. Then call `apply_event_rating()` for
+   each player:
+   - Rated players get one rounded event change. K-factor: 40 with fewer than
+     30 rated games (this rule comes first, even if the player has reached
+     2400 before), 40 for under-18s below 2300, 10 once the player has
+     reached 2400, otherwise 20.
+   - Unrated players get a provisional rating once they have at least 5
+     eligible games and at least 0.5 points. Until then their eligible games
+     are kept in `Player.pending_unrated_games` and counted in later
+     tournaments.
+   - Every rated event is added to `Player.rating_history` as a
+     `RatingChange` (previous rating, change, new rating).
+6. **Reports** – `modules/reports.py` formats pairings, standings and rating
+   changes.
 
-### Gunavathy
-Can use:
-- Player model
-- Tournament model
-- TournamentEntry model
-- Initial ranking
-- Player and tournament managers
-
-These provide the player and tournament information needed by the Swiss pairing engine.
-
-### Pramith
-Can use:
-- Player model
-- Tournament model
-- TournamentEntry model
-- Pairing and Game models
-- Round model
-
-These provide the foundation for result management, standings and Elo calculations.
-
-## 8. Development Status
-
-Rachel's Phase 1 implementation, automated tests and initial integration have been completed.
-
-Phase 3 adds result management, tie-break standings, Elo rating calculations,
-and report formatting on top of the existing pairing engine and models.
-
-## Phase 3 – Results, Standings and Ratings
-
-- `modules/result_manager.py` records game outcomes, forfeits, byes, and
-  withdrawals. Bye points are awarded by the pairing engine and are not added
-  again when the bye is recorded.
-- `modules/standings.py` calculates Buchholz Cut-1, Buchholz,
-  Sonneborn-Berger, and wins, then applies the documented standings order.
-- `modules/elo_rating.py` calculates event rating changes and provisional
-  ratings. Forfeits marked by the result manager do not count for Elo.
-- `modules/reports.py` formats pairings, standings, and rating reports.
-
-Run the full test suite with:
+## Tests
 
 ```sh
 python3 -m unittest discover -s tests -v

@@ -336,7 +336,37 @@ class TestEloRating(unittest.TestCase):
 
         self.assertIsNone(report.new_rating)
         self.assertIsNone(player.current_rating)
-        self.assertEqual(len(games), 4)
+        self.assertEqual(player.pending_unrated_games, games)
+        self.assertEqual(player.rating_history, [])
+
+        # The next event's game combines with the kept four to reach five.
+        report = apply_event_rating(player, [RatedGame(1800, 1.0)])
+
+        self.assertEqual(report.new_rating, 1800 + round(400 * (1 - 4) / 5))
+        self.assertEqual(player.rated_games_count, 5)
+        self.assertEqual(player.pending_unrated_games, [])
+        self.assertEqual(player.rating_history, [report])
+
+    def test_rating_history_keeps_every_event(self):
+        player = make_players(1)[0]
+
+        first = apply_event_rating(player, [RatedGame(1800, 1.0)])
+        second = apply_event_rating(player, [RatedGame(1800, 0.0)])
+
+        self.assertEqual(player.rating_history, [first, second])
+        self.assertEqual(first.previous_rating, 1800)
+        self.assertEqual(second.previous_rating, first.new_rating)
+        self.assertEqual(
+            second.new_rating, second.previous_rating + second.change
+        )
+
+    def test_k_factor_fewer_than_30_games_beats_past_2400(self):
+        player = make_players(1)[0]
+        player.rated_games_count = 29
+        player.current_rating = 2350
+        player.peak_rating = 2400
+        player.ever_reached_2400 = True
+        self.assertEqual(k_factor(player, date(2026, 12, 7)), 40)
 
     def test_round_game_adapter_preserves_forfeit_exclusion(self):
         players = make_players(3)

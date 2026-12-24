@@ -48,6 +48,7 @@ def k_factor(player: Player, as_of: date | None = None) -> int:
     rating = player.current_rating
     if rating is None:
         raise ValueError("An unrated player does not have an event K-factor")
+    # The under-30-games rule takes priority, even over a past 2400 rating.
     if player.rated_games_count < 30:
         return 40
     if _age_on(player, as_of or date.today()) < 18 and rating < 2300:
@@ -183,19 +184,26 @@ def apply_event_rating(
     ]
     previous = player.current_rating
     if previous is None:
+        game_list = player.pending_unrated_games + game_list
         provisional = calculate_provisional_rating(game_list)
         if provisional is None:
+            player.pending_unrated_games = game_list
             return RatingChange(player.player_id, None, None, None, True)
+        player.pending_unrated_games = []
         player.current_rating = provisional
         player.rated_games_count += len(game_list)
         _update_peak(player)
-        return RatingChange(player.player_id, None, provisional, None, True)
+        report = RatingChange(player.player_id, None, provisional, None, True)
+        player.rating_history.append(report)
+        return report
 
     change = calculate_event_rating_change(player, game_list, as_of=as_of)
     player.current_rating = previous + change
     player.rated_games_count += len(game_list)
     _update_peak(player)
-    return RatingChange(player.player_id, previous, player.current_rating, change)
+    report = RatingChange(player.player_id, previous, player.current_rating, change)
+    player.rating_history.append(report)
+    return report
 
 
 def _update_peak(player: Player) -> None:

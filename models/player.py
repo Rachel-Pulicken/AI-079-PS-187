@@ -1,5 +1,5 @@
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
@@ -15,6 +15,10 @@ class Player:
     peak_rating: Optional[int] = None
     rated_games_count: int = 0
     ever_reached_2400: bool = False
+    # Eligible games kept until the player qualifies for a provisional rating.
+    pending_unrated_games: list = field(default_factory=list)
+    # One RatingChange per rated event: previous rating, change, new rating.
+    rating_history: list = field(default_factory=list)
 
     def __post_init__(self):
         if not self.player_id:
