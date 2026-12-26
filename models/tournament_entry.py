@@ -17,3 +17,4 @@ class TournamentEntry:
     opponents: list[str] = field(default_factory=list)
     colour_history: list[str] = field(default_factory=list)
     float_history: list[str] = field(default_factory=list)
+    wins: int = 0
