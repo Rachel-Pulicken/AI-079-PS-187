@@ -25,6 +25,7 @@ from modules.reports import (
 )
 from modules.result_manager import ResultManager
 from modules.standings import calculate_standings
+from modules.tournament_manager import TournamentManager
 
 
 def make_players(count, rating=1800):
@@ -88,6 +89,36 @@ class TestResultManager(unittest.TestCase):
         self.assertEqual((self.entries[1].points, self.entries[2].points), (0.5, 0.5))
         self.assertEqual((self.entries[1].wins, self.entries[2].wins), (0, 0))
         self.assertEqual(draw_game.result, "1/2-1/2")
+
+    def test_duplicate_result_submission_is_rejected(self):
+        pairing = Pairing("A", 1, 1, "E0", "E1")
+        game = Game("G1", "A")
+        self.manager.record_result(pairing, game, self.entries, "1-0")
+
+        with self.assertRaises(ValueError):
+            self.manager.record_result(pairing, game, self.entries, "0-1")
+
+        self.assertEqual(game.result, "1-0")
+        self.assertEqual((self.entries[0].points, self.entries[1].points), (1, 0))
+        self.assertEqual((self.entries[0].wins, self.entries[1].wins), (1, 0))
+
+    def test_invalid_results_are_rejected_without_changes(self):
+        pairing = Pairing("A", 1, 1, "E0", "E1")
+        game = Game("G1", "A")
+        for result in ("2-0", "1-1", "win", "", "BYE"):
+            with self.subTest(result=result):
+                with self.assertRaises(ValueError):
+                    self.manager.record_result(pairing, game, self.entries, result)
+        with self.assertRaises(ValueError):
+            self.manager.record_result(
+                Pairing("BYE", 1, 2, "E2", None, pairing_type="BYE"),
+                None, self.entries, "1-0",
+            )
+        with self.assertRaises(ValueError):
+            self.manager.record_result(pairing, Game("G2", "OTHER"), self.entries, "1-0")
+
+        self.assertIsNone(game.result)
+        self.assertEqual([entry.points for entry in self.entries], [0, 0, 0])
 
     def test_forfeit_scores_win_but_is_not_elo_rated(self):
         pairing = Pairing("A", 1, 1, "E0", "E1")
@@ -240,6 +271,42 @@ class TestStandings(unittest.TestCase):
         self.assertEqual(by_player["P0"].buchholz, 2.0)
         self.assertEqual(by_player["P1"].buchholz, 1.0)
 
+    def test_br88_withdrawn_player_missed_rounds_are_virtual_opponents(self):
+        players = make_players(3)
+        entries = make_entries(3)
+        manager = ResultManager()
+        round_one = make_round(1, [(entries[0], entries[1], "1-0", False)])
+        round_one.pairings.append(
+            Pairing("R1-B2", 1, 2, "E2", None, pairing_type="BYE")
+        )
+        entries[0].points = 1.0
+        manager.withdraw(entries[0], 1)
+
+        # Zero points for future rounds: no game can be recorded for E0.
+        with self.assertRaises(ValueError):
+            manager.record_result(
+                Pairing("R2-B1", 2, 1, "E0", "E1"), Game("X", "R2-B1"),
+                entries, "1-0",
+            )
+        self.assertEqual(entries[0].points, 1.0)
+
+        rounds = [
+            round_one,
+            make_round(2, [(entries[1], entries[2], "1/2-1/2", False)]),
+            make_round(3, [(entries[2], entries[1], "1-0", False)]),
+        ]
+        standings = calculate_standings(
+            entries, players, rounds, total_rounds=3, bye_points=1.0
+        )
+        by_player = {standing.entry.player_id: standing for standing in standings}
+
+        self.assertEqual(by_player["P0"].points, 1.0)
+        # E1's final score 0.5, plus virtual rounds 2 and 3 at E0's own score of 1.
+        self.assertEqual(by_player["P0"].buchholz, 2.5)
+        self.assertEqual(by_player["P0"].buchholz_cut1, 2.0)
+        # E1's opponents: E0 (actual score 1) and E2 twice (2.5 each).
+        self.assertEqual(by_player["P1"].buchholz, 6.0)
+
     def test_wins_break_equal_standings_before_rating(self):
         players = make_players(2)
         entries = make_entries(2)
@@ -350,23 +417,49 @@ class TestEloRating(unittest.TestCase):
     def test_rating_history_keeps_every_event(self):
         player = make_players(1)[0]
 
-        first = apply_event_rating(player, [RatedGame(1800, 1.0)])
-        second = apply_event_rating(player, [RatedGame(1800, 0.0)])
+        first = apply_event_rating(
+            player, [RatedGame(1800, 1.0)], as_of=date(2026, 12, 7),
+            tournament_id="T1",
+        )
+        second = apply_event_rating(
+            player, [RatedGame(1800, 0.0)], tournament_id="T2"
+        )
 
         self.assertEqual(player.rating_history, [first, second])
+        self.assertEqual(
+            (first.k_factor, first.actual_score_total,
+             first.expected_score_total, first.change, first.tournament_id),
+            (20, 1.0, 0.5, 10, "T1"),
+        )
+        self.assertEqual(second.tournament_id, "T2")
         self.assertEqual(first.previous_rating, 1800)
         self.assertEqual(second.previous_rating, first.new_rating)
         self.assertEqual(
             second.new_rating, second.previous_rating + second.change
         )
 
-    def test_k_factor_fewer_than_30_games_beats_past_2400(self):
+    def test_k_factor_past_2400_beats_fewer_than_30_games(self):
         player = make_players(1)[0]
         player.rated_games_count = 29
         player.current_rating = 2350
         player.peak_rating = 2400
         player.ever_reached_2400 = True
-        self.assertEqual(k_factor(player, date(2026, 12, 7)), 40)
+        self.assertEqual(k_factor(player, date(2026, 12, 7)), 10)
+
+    def test_age_k_factor_uses_tournament_end_date(self):
+        tournament = TournamentManager(None).create_tournament(
+            "T1", "Event", 5, end_date=date(2027, 1, 5)
+        )
+        player = make_players(1, rating=2000)[0]
+        player.birth_date = date(2009, 1, 1)
+
+        report = apply_event_rating(
+            player, [RatedGame(2000, 0.5)], as_of=tournament.end_date
+        )
+
+        # 18 on the event's end date, so the under-18 K=40 rule no longer applies.
+        self.assertEqual(report.k_factor, 20)
+        self.assertEqual(k_factor(player, date(2026, 12, 31)), 40)
 
     def test_round_game_adapter_preserves_forfeit_exclusion(self):
         players = make_players(3)
@@ -405,6 +498,21 @@ class TestReports(unittest.TestCase):
         self.assertIn("BYE", pairing_report)
         self.assertIn("Buchholz Cut-1", standings_report)
         self.assertIn("Previous", rating_report)
+
+    def test_standings_and_rating_reports_show_player_names(self):
+        players = make_players(2)
+        entries = make_entries(2)
+
+        standings_report = format_standings(
+            calculate_standings(entries, players), players
+        )
+        rating_report = format_rating_report(
+            [apply_event_rating(players[0], [RatedGame(1800, 1.0)])], players
+        )
+
+        self.assertIn("Player 0", standings_report)
+        self.assertIn("Player 1", standings_report)
+        self.assertIn("Player 0 | 1800", rating_report)
 
 
 if __name__ == "__main__":

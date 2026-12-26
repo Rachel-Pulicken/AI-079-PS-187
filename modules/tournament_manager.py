@@ -10,7 +10,7 @@ class TournamentManager:
         self.tournaments = {}
         self.entries = {}
 
-    def create_tournament(self, tournament_id, name, total_rounds, bye_points=1.0):
+    def create_tournament(self, tournament_id, name, total_rounds, bye_points=1.0, end_date=None):
 
         if tournament_id in self.tournaments:
             raise ValueError("Tournament ID already exists")
@@ -19,7 +19,8 @@ class TournamentManager:
             tournament_id=tournament_id,
             name=name,
             total_rounds=total_rounds,
-            bye_points=bye_points
+            bye_points=bye_points,
+            end_date=end_date
         )
 
         self.tournaments[tournament_id] = tournament

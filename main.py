@@ -29,7 +29,8 @@ def run_tournament(players: list[Player], tournament_id: str, total_rounds: int)
         player_manager.register_player(player)
     tournament_manager = TournamentManager(player_manager)
     tournament = tournament_manager.create_tournament(
-        tournament_id, "Demo Swiss", total_rounds, bye_points=1.0
+        tournament_id, "Demo Swiss", total_rounds, bye_points=1.0,
+        end_date=date(2026, 12, 3),
     )
     for player in players:
         tournament_manager.add_player_to_tournament(tournament_id, player.player_id)
@@ -66,7 +67,7 @@ def run_tournament(players: list[Player], tournament_id: str, total_rounds: int)
         entries, player_manager, rounds,
         total_rounds=total_rounds, bye_points=tournament.bye_points,
     )
-    print("\nFinal standings\n" + format_standings(standings))
+    print("\nFinal standings\n" + format_standings(standings, players))
 
     # Collect every player's games before applying any change, so opponents' pre-event ratings are used.
     all_players = player_manager.get_all_players()
@@ -75,10 +76,13 @@ def run_tournament(players: list[Player], tournament_id: str, total_rounds: int)
         for entry in entries
     }
     changes = [
-        apply_event_rating(player_manager.get_player(player_id), games)
+        apply_event_rating(
+            player_manager.get_player(player_id), games,
+            as_of=tournament.end_date, tournament_id=tournament.tournament_id,
+        )
         for player_id, games in event_games.items()
     ]
-    print("\nRating changes\n" + format_rating_report(changes))
+    print("\nRating changes\n" + format_rating_report(changes, players))
     tournament_manager.complete_tournament(tournament_id)
 
 

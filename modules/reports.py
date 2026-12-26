@@ -50,14 +50,26 @@ def format_round_pairings(
     return "\n".join(lines)
 
 
-def format_standings(standings: Iterable[Standing]) -> str:
+def _player_names(
+    players: Iterable[Player] | Mapping[str, Player],
+) -> dict[str, str]:
+    items = players.values() if isinstance(players, Mapping) else players
+    return {player.player_id: player.name for player in items}
+
+
+def format_standings(
+    standings: Iterable[Standing],
+    players: Iterable[Player] | Mapping[str, Player] = (),
+) -> str:
+    names = _player_names(players)
     lines = [
         "Rank | Player | Points | Buchholz Cut-1 | Buchholz | "
         "Sonneborn-Berger | Wins | Rating"
     ]
     for standing in standings:
         lines.append(
-            f"{standing.rank} | {standing.entry.player_id} | "
+            f"{standing.rank} | "
+            f"{names.get(standing.entry.player_id, standing.entry.player_id)} | "
             f"{standing.points:g} | {standing.buchholz_cut1:g} | "
             f"{standing.buchholz:g} | {standing.sonneborn_berger:g} | "
             f"{standing.wins} | {standing.rating}"
@@ -65,7 +77,11 @@ def format_standings(standings: Iterable[Standing]) -> str:
     return "\n".join(lines)
 
 
-def format_rating_report(changes: Iterable[RatingChange]) -> str:
+def format_rating_report(
+    changes: Iterable[RatingChange],
+    players: Iterable[Player] | Mapping[str, Player] = (),
+) -> str:
+    names = _player_names(players)
     lines = ["Player | Previous | Change | New rating | Status"]
     for change in changes:
         previous = "Unrated" if change.previous_rating is None else str(
@@ -77,6 +93,6 @@ def format_rating_report(changes: Iterable[RatingChange]) -> str:
         delta = "-" if change.change is None else f"{change.change:+d}"
         status = "Provisional" if change.provisional else "Rated"
         lines.append(
-            f"{change.player_id} | {previous} | {delta} | {new_rating} | {status}"
+            f"{names.get(change.player_id, change.player_id)} | {previous} | {delta} | {new_rating} | {status}"
         )
     return "\n".join(lines)

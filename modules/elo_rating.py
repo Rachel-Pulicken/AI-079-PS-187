@@ -28,6 +28,10 @@ class RatingChange:
     new_rating: int | None
     change: int | None
     provisional: bool = False
+    k_factor: int | None = None
+    actual_score_total: float | None = None
+    expected_score_total: float | None = None
+    tournament_id: str | None = None
 
 
 def expected_score(player_rating: int, opponent_rating: int) -> float:
@@ -48,17 +52,17 @@ def k_factor(player: Player, as_of: date | None = None) -> int:
     rating = player.current_rating
     if rating is None:
         raise ValueError("An unrated player does not have an event K-factor")
-    # The under-30-games rule takes priority, even over a past 2400 rating.
-    if player.rated_games_count < 30:
-        return 40
-    if _age_on(player, as_of or date.today()) < 18 and rating < 2300:
-        return 40
+    # Team decision DEC-08: having reached 2400 beats the under-30-games rule.
     if (
         player.ever_reached_2400
         or (player.peak_rating is not None and player.peak_rating >= 2400)
         or rating >= 2400
     ):
         return 10
+    if player.rated_games_count < 30:
+        return 40
+    if _age_on(player, as_of or date.today()) < 18 and rating < 2300:
+        return 40
     return 20
 
 
@@ -74,18 +78,25 @@ def calculate_event_rating_change(
     as_of: date | None = None,
 ) -> int:
     """Calculate one rounded rating delta for all eligible games in an event."""
+    actual, expected = _event_score_totals(player, games)
+    return round_rating_change(k_factor(player, as_of) * (actual - expected))
+
+
+def _event_score_totals(
+    player: Player, games: Iterable[RatedGame]
+) -> tuple[float, float]:
+    """Return the actual and expected score totals over eligible games."""
     if player.current_rating is None:
         raise ValueError("Cannot calculate a rated-event change for an unrated player")
-    total = 0.0
+    actual = expected = 0.0
     for game in games:
         if not game.counts_for_elo or game.is_forfeit:
             continue
         if game.actual_score not in (0.0, 0.5, 1.0):
             raise ValueError(f"Invalid actual score: {game.actual_score!r}")
-        total += game.actual_score - expected_score(
-            player.current_rating, game.opponent_rating
-        )
-    return round_rating_change(k_factor(player, as_of) * total)
+        actual += game.actual_score
+        expected += expected_score(player.current_rating, game.opponent_rating)
+    return actual, expected
 
 
 def calculate_provisional_rating(
@@ -177,8 +188,12 @@ def apply_event_rating(
     games: Iterable[RatedGame],
     *,
     as_of: date | None = None,
+    tournament_id: str | None = None,
 ) -> RatingChange:
-    """Apply a rated-event delta or create a provisional rating if eligible."""
+    """Apply a rated-event delta or create a provisional rating if eligible.
+
+    Pass the tournament's ``end_date`` as ``as_of`` so age uses the event date.
+    """
     game_list = [
         game for game in games if game.counts_for_elo and not game.is_forfeit
     ]
@@ -193,15 +208,27 @@ def apply_event_rating(
         player.current_rating = provisional
         player.rated_games_count += len(game_list)
         _update_peak(player)
-        report = RatingChange(player.player_id, None, provisional, None, True)
+        report = RatingChange(
+            player.player_id, None, provisional, None, True,
+            actual_score_total=sum(game.actual_score for game in game_list),
+            tournament_id=tournament_id,
+        )
         player.rating_history.append(report)
         return report
 
-    change = calculate_event_rating_change(player, game_list, as_of=as_of)
+    k = k_factor(player, as_of)
+    actual, expected = _event_score_totals(player, game_list)
+    change = round_rating_change(k * (actual - expected))
     player.current_rating = previous + change
     player.rated_games_count += len(game_list)
     _update_peak(player)
-    report = RatingChange(player.player_id, previous, player.current_rating, change)
+    report = RatingChange(
+        player.player_id, previous, player.current_rating, change,
+        k_factor=k,
+        actual_score_total=actual,
+        expected_score_total=expected,
+        tournament_id=tournament_id,
+    )
     player.rating_history.append(report)
     return report
 
