@@ -6,7 +6,7 @@
   `Pairing`, `Game`, `Round`.
 - `modules/` – tournament logic (see below).
 - `docs/pairing_engine.md` – detailed notes on the Swiss pairing engine.
-- `docs/decision_log.md` – team implementation decisions (DEC-07 to DEC-09).
+- `docs/decision_log.md` – team implementation decisions (DEC-01 to DEC-09).
 - `main.py` – end-to-end example of the full tournament workflow.
 - `tests/` – unit and integration tests.
 

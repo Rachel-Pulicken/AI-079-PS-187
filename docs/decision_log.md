@@ -1,7 +1,43 @@
 # Decision Log
 
-Team implementation decisions agreed while no faculty clarification was
-available. These are project conventions, not claims about official FIDE rules.
+Team implementation decisions. These are project conventions, not claims
+about official FIDE rules. DEC-07 to DEC-09 were agreed while no faculty
+clarification was available.
+
+## DEC-01 – Title-based tie-breaking
+
+When players have equal ratings in the initial ranking, the higher chess title
+ranks first: GM, IM, WGM, FM, WIM, CM, WFM, WCM, then no title. Remaining ties
+are broken alphabetically by name.
+
+Implemented in `modules/initial_ranking.py` (`InitialRanking.TITLE_ORDER`).
+
+## DEC-02 – Systematic pairing exchanges
+
+When the natural S1/S2 pairing is not legal, the pairing engine searches
+exchanges systematically and uses the smallest valid change.
+
+Implemented in `modules/pairing_engine.py`; see `docs/pairing_engine.md`.
+
+## DEC-03 – To be confirmed
+
+Details not found in the repository or earlier project files.
+
+## DEC-04 – Draws in provisional ratings
+
+Draws count towards provisional eligibility (at least 5 games and at least
+0.5 points), but not towards wins or losses in the provisional rating formula
+`Rp = Ra + 400 × (W − L) / n`.
+
+Implemented in `modules/elo_rating.py` (`calculate_provisional_rating`).
+
+## DEC-05 – To be confirmed
+
+Details not found. Earlier report code referred to it as "colour exception".
+
+## DEC-06 – To be confirmed
+
+Details not found in the repository or earlier project files.
 
 ## DEC-07 – Withdrawal Buchholz (BR-88)
 
